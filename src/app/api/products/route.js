@@ -2,18 +2,40 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const MAX_HIGHLIGHTS = 8;
+
+function cleanHighlights(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((r) => ({
+      label: String(r?.label ?? "").trim(),
+      value: String(r?.value ?? "").trim(),
+    }))
+    .filter((r) => r.label && r.value)
+    .slice(0, MAX_HIGHLIGHTS);
+}
+
+function cleanDays(value) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 && n <= 60 ? n : null;
+}
+
+function cleanText(value) {
+  const s = typeof value === "string" ? value.trim() : "";
+  return s || null;
+}
+
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category") || "All";
-    const search   = searchParams.get("search")   || "";
-    const sort     = searchParams.get("sort")     || "popularity";
-    const tags     = searchParams.get("tags")     || ""; // comma separated
-    const page     = parseInt(searchParams.get("page")  || "1");
-    const limit    = parseInt(searchParams.get("limit") || "20");
-    const skip     = (page - 1) * limit;
+    const search = searchParams.get("search") || "";
+    const sort = searchParams.get("sort") || "popularity";
+    const tags = searchParams.get("tags") || "";
+    const page = parseInt(searchParams.get("page") || "1");
+    const limit = parseInt(searchParams.get("limit") || "20");
+    const skip = (page - 1) * limit;
 
-    // ── Build where clause ──────────────────────────────────────────────
     const where = { isActive: true };
 
     if (category && category !== "All") {
@@ -22,33 +44,30 @@ export async function GET(request) {
 
     if (search) {
       where.OR = [
-        { title:            { contains: search, mode: "insensitive" } },
-        { description:      { contains: search, mode: "insensitive" } },
+        { title: { contains: search, mode: "insensitive" } },
+        { description: { contains: search, mode: "insensitive" } },
         { shortDescription: { contains: search, mode: "insensitive" } },
-        { category:         { contains: search, mode: "insensitive" } },
-        { tags:             { has: search.toLowerCase() } },
+        { category: { contains: search, mode: "insensitive" } },
+        { tags: { has: search.toLowerCase() } },
       ];
     }
 
-    // Filter by tags (e.g. "popular,bestSeller")
     if (tags) {
-      const tagList = tags.split(",").map(t => t.trim()).filter(Boolean);
+      const tagList = tags.split(",").map((t) => t.trim()).filter(Boolean);
       if (tagList.length > 0) {
         where.tags = { hasSome: tagList };
       }
     }
 
-    // ── Build orderBy ───────────────────────────────────────────────────
     let orderBy = {};
     switch (sort) {
-      case "price-low":   orderBy = { price:  "asc"  }; break;
-      case "price-high":  orderBy = { price:  "desc" }; break;
-      case "rating":      orderBy = { rating: "desc" }; break;
-      case "newest":      orderBy = { createdAt: "desc" }; break;
-      default:            orderBy = { reviews: "desc" }; // popularity
+      case "price-low": orderBy = { price: "asc" }; break;
+      case "price-high": orderBy = { price: "desc" }; break;
+      case "rating": orderBy = { rating: "desc" }; break;
+      case "newest": orderBy = { createdAt: "desc" }; break;
+      default: orderBy = { reviews: "desc" };
     }
 
-    // ── Query ───────────────────────────────────────────────────────────
     const [products, total] = await Promise.all([
       prisma.product.findMany({
         where,
@@ -56,24 +75,19 @@ export async function GET(request) {
         skip,
         take: limit,
         include: {
-          testimonials: {
-            orderBy: { date: "desc" },
-            take: 5,
-          },
+          testimonials: { orderBy: { date: "desc" }, take: 5 },
         },
       }),
       prisma.product.count({ where }),
     ]);
 
-    // ── Fetch all unique tags for filter UI ─────────────────────────────
     const allProducts = await prisma.product.findMany({
       where: { isActive: true },
       select: { tags: true },
     });
 
-    const allTags = [...new Set(allProducts.flatMap(p => p.tags))].sort();
+    const allTags = [...new Set(allProducts.flatMap((p) => p.tags))].sort();
 
-    // ── Categories with counts ──────────────────────────────────────────
     const categoryCounts = await prisma.product.groupBy({
       by: ["category"],
       where: { isActive: true },
@@ -89,13 +103,10 @@ export async function GET(request) {
         limit,
         totalPages: Math.ceil(total / limit),
       },
-      meta: {
-        allTags,
-        categoryCounts,
-      },
+      meta: { allTags, categoryCounts },
     });
   } catch (error) {
-    console.error("❌ Products API error:", error);
+    console.error("Products API error:", error);
     return NextResponse.json(
       { success: false, error: error.message },
       { status: 500 }
@@ -103,7 +114,7 @@ export async function GET(request) {
   }
 }
 
-// POST - Add new product (for future CMS)
+// POST /api/products
 export async function POST(request) {
   try {
     const body = await request.json();
@@ -112,6 +123,7 @@ export async function POST(request) {
       category, price, originalPrice,
       image, images, inStock,
       benefits, tags, specifications,
+      highlights, deliveryDays, sellerName,
     } = body;
 
     if (!title || !category || !price) {
@@ -128,15 +140,18 @@ export async function POST(request) {
         description,
         longDescription,
         category,
-        price:         parseFloat(price),
+        price: parseFloat(price),
         originalPrice: originalPrice ? parseFloat(originalPrice) : null,
         image,
-        images:         images        || [],
-        inStock:        inStock ?? true,
-        isActive:       true,
-        benefits:       benefits      || [],
-        tags:           tags          || [],
+        images: images || [],
+        inStock: inStock ?? true,
+        isActive: true,
+        benefits: benefits || [],
+        tags: tags || [],
         specifications: specifications || {},
+        highlights: cleanHighlights(highlights),
+        deliveryDays: cleanDays(deliveryDays),
+        sellerName: cleanText(sellerName),
       },
     });
 
@@ -149,9 +164,7 @@ export async function POST(request) {
   }
 }
 
-// ============================================================================
-// UPDATE — PUT /api/products
-// ============================================================================
+// PUT /api/products
 export async function PUT(request) {
   try {
     const body = await request.json();
@@ -162,6 +175,7 @@ export async function PUT(request) {
       image, images, inStock, isActive,
       benefits, tags, specifications,
       rating, reviews,
+      highlights, deliveryDays, sellerName,
     } = body;
 
     if (!id) {
@@ -186,19 +200,23 @@ export async function PUT(request) {
         description,
         longDescription,
         category,
-        price:         parseFloat(price),
-        originalPrice: originalPrice !== undefined && originalPrice !== null && originalPrice !== ""
-          ? parseFloat(originalPrice)
-          : null,
+        price: parseFloat(price),
+        originalPrice:
+          originalPrice !== undefined && originalPrice !== null && originalPrice !== ""
+            ? parseFloat(originalPrice)
+            : null,
         image,
-        images:         images        || [],
-        inStock:        inStock ?? true,
-        isActive:       isActive ?? true,
-        benefits:       benefits      || [],
-        tags:           tags          || [],
+        images: images || [],
+        inStock: inStock ?? true,
+        isActive: isActive ?? true,
+        benefits: benefits || [],
+        tags: tags || [],
         specifications: specifications || {},
-        ...(rating !== undefined  && { rating: parseFloat(rating) }),
+        ...(rating !== undefined && { rating: parseFloat(rating) }),
         ...(reviews !== undefined && { reviews: parseInt(reviews) }),
+        ...(highlights !== undefined && { highlights: cleanHighlights(highlights) }),
+        ...(deliveryDays !== undefined && { deliveryDays: cleanDays(deliveryDays) }),
+        ...(sellerName !== undefined && { sellerName: cleanText(sellerName) }),
       },
       include: {
         testimonials: { orderBy: { date: "desc" }, take: 5 },
@@ -207,7 +225,7 @@ export async function PUT(request) {
 
     return NextResponse.json({ success: true, product });
   } catch (error) {
-    console.error("❌ Update product error:", error);
+    console.error("Update product error:", error);
     if (error.code === "P2025") {
       return NextResponse.json(
         { success: false, error: "Product not found" },
@@ -221,9 +239,7 @@ export async function PUT(request) {
   }
 }
 
-// ============================================================================
-// DELETE — DELETE /api/products?id=xxx
-// ============================================================================
+// DELETE /api/products?id=xxx
 export async function DELETE(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -243,7 +259,7 @@ export async function DELETE(request) {
       message: "Product deleted successfully",
     });
   } catch (error) {
-    console.error("❌ Delete product error:", error);
+    console.error("Delete product error:", error);
     if (error.code === "P2025") {
       return NextResponse.json(
         { success: false, error: "Product not found" },

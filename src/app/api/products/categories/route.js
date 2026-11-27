@@ -13,7 +13,7 @@ export async function GET() {
         by: ["category"],
         where: { isActive: true },
         _count: { category: true },
-      }),
+      }), ``
     ]);
 
     const countMap = Object.fromEntries(

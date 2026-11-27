@@ -2,6 +2,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const MAX_REVIEW_IMAGES = 6;
+
+const cleanUrl = (v) => {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t ? t.slice(0, 500) : null;
+};
+
+// Returns undefined when not an array, so Prisma leaves the column untouched.
+const cleanImages = (v) =>
+  Array.isArray(v) ? v.map(cleanUrl).filter(Boolean).slice(0, MAX_REVIEW_IMAGES) : undefined;
+
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -31,7 +43,7 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { pooja_id, name, location, rating, text } = body;
+    const { pooja_id, name, location, rating, text, avatar_url, images } = body;
 
     if (!pooja_id || !name || !text) {
       return NextResponse.json(
@@ -47,6 +59,8 @@ export async function POST(request) {
         location: location || null,
         rating: rating ? parseInt(rating) : 5,
         text,
+        avatar_url: cleanUrl(avatar_url),
+        images: cleanImages(images),
       },
     });
 
@@ -68,7 +82,7 @@ export async function POST(request) {
 export async function PUT(request) {
   try {
     const body = await request.json();
-    const { id, name, location, rating, text } = body;
+    const { id, name, location, rating, text, avatar_url, images } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -84,6 +98,9 @@ export async function PUT(request) {
         location: location || null,
         rating: rating ? parseInt(rating) : 5,
         text,
+        // undefined = not sent, keep the old value. Empty string clears it.
+        avatar_url: avatar_url === undefined ? undefined : cleanUrl(avatar_url),
+        images: cleanImages(images),
       },
     });
 

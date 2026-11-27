@@ -214,6 +214,7 @@ model Booking {
   specialRequests   String?
   panditNotes       String?
   redeemCode                   String?
+  panditCount       Int           @default(1)
   // ✅ NEW FIELDS FOR ONLINE POOJAS
   videoLink                   String? // Video link after completion
   certificateUrl              String? // Generated certificate PDF URL
@@ -488,7 +489,9 @@ model Product {
   updatedAt        DateTime             @updatedAt
   orderItems       OrderItem[]
   testimonials     ProductTestimonial[]
-
+  highlights       Json?
+  deliveryDays     Int?
+  sellerName       String?
   @@index([category])
   @@index([isActive])
   @@index([tags])
@@ -503,7 +506,8 @@ model ProductTestimonial {
   text      String
   date      DateTime @default(now())
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
+  avatarUrl String?
+  images    Json?
   @@index([productId])
 }
 
@@ -514,12 +518,26 @@ model pooja_testimonials {
   location   String?  @db.VarChar(150)
   rating     Int      @default(5)
   text       String
+  avatar_url String?  @db.VarChar(500)
+  images     Json?
   created_at DateTime @default(now()) @db.Timestamp(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamp(6)
 
   poojas poojas @relation(fields: [pooja_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([pooja_id], map: "idx_pooja_testimonials_pooja_id")
+}
+model pooja_images {
+  id         Int      @id @default(autoincrement())
+  pooja_id   Int
+  section    String   @db.VarChar(20)
+  url        String   @db.VarChar(500)
+  sort_order Int      @default(0)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  poojas poojas @relation(fields: [pooja_id], references: [id], onDelete: Cascade)
+
+  @@index([pooja_id, section, sort_order])
 }
 
 // ── NEW MODEL ────────────────────────────────────────────────
@@ -614,8 +632,8 @@ redeemCode String?
   unitPrice    Float?
 
   // Payment Details
-  razorpayOrderId   String?       @unique
-  razorpayPaymentId String?       @unique
+    razorpayOrderId   String?
+  razorpayPaymentId String?
   razorpaySignature String?
   paymentStatus     PaymentStatus @default(PENDING)
 
@@ -639,6 +657,8 @@ redeemCode String?
   @@index([orderId])
   @@index([status])
   @@index([createdAt])
+    @@unique([razorpayPaymentId, productId])
+  @@index([razorpayOrderId])
 }
 
 model OrderItem {
@@ -826,6 +846,7 @@ model UserHoroscope {
 model PanchangFestival {
   id                  Int       @id @default(autoincrement())
   year                Int       @default(2026)
+  image               String?   @db.VarChar(500)
   month               String    @db.VarChar(20)
   festivalName        String    @map("festival_name") @db.VarChar(100)
   startDate           DateTime  @map("start_date") @db.Date
@@ -894,14 +915,18 @@ model poojas {
   created_at         DateTime?            @default(now()) @db.Timestamp(6)
   updated_at         DateTime?            @default(now()) @db.Timestamp(6)
   filter             String?              @db.VarChar(100)
+  online_price       Decimal?             @db.Decimal(10, 2)
+  offline_price      Decimal?             @db.Decimal(10, 2)
+  default_mode       String               @default("online") @db.VarChar(10)
+  max_pandits        Int?
   pooja_languages    pooja_languages[]
   pooja_testimonials pooja_testimonials[]
-   pooja_content      pooja_content? 
+  pooja_images       pooja_images[]
+  pooja_content      pooja_content?
 
   @@index([category], map: "idx_poojas_category")
   @@index([popular], map: "idx_poojas_popular")
 }
-
 model CalendarAvailability {
   id          String   @id @default(cuid())
   date        DateTime @unique @db.Date

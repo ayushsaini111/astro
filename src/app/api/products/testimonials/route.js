@@ -2,7 +2,24 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-// GET testimonials for a specific product
+const MAX_REVIEW_IMAGES = 6;
+
+function cleanUrl(value) {
+  const s = typeof value === "string" ? value.trim() : "";
+  return /^https?:\/\//i.test(s) ? s.slice(0, 500) : null;
+}
+
+function cleanImages(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map(cleanUrl).filter(Boolean).slice(0, MAX_REVIEW_IMAGES);
+}
+
+function cleanRating(value) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) ? Math.min(5, Math.max(1, n)) : 5;
+}
+
+// GET /api/products/testimonials?productId=xxx
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -29,11 +46,11 @@ export async function GET(request) {
   }
 }
 
-// CREATE — POST /api/products/testimonials
+// POST /api/products/testimonials
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { productId, name, location, rating, text } = body;
+    const { productId, name, location, rating, text, avatarUrl, images } = body;
 
     if (!productId || !name || !text) {
       return NextResponse.json(
@@ -47,14 +64,16 @@ export async function POST(request) {
         productId,
         name,
         location: location || null,
-        rating: rating ? parseInt(rating) : 5,
+        rating: cleanRating(rating),
         text,
+        avatarUrl: cleanUrl(avatarUrl),
+        images: cleanImages(images),
       },
     });
 
     return NextResponse.json({ success: true, testimonial });
   } catch (error) {
-    console.error("❌ Create testimonial error:", error);
+    console.error("Create testimonial error:", error);
     if (error.code === "P2003") {
       return NextResponse.json(
         { success: false, error: "Product not found" },
@@ -68,11 +87,11 @@ export async function POST(request) {
   }
 }
 
-// UPDATE — PUT /api/products/testimonials
+// PUT /api/products/testimonials
 export async function PUT(request) {
   try {
     const body = await request.json();
-    const { id, name, location, rating, text } = body;
+    const { id, name, location, rating, text, avatarUrl, images } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -93,14 +112,16 @@ export async function PUT(request) {
       data: {
         name,
         location: location || null,
-        rating: rating ? parseInt(rating) : 5,
+        rating: cleanRating(rating),
         text,
+        ...(avatarUrl !== undefined && { avatarUrl: cleanUrl(avatarUrl) }),
+        ...(images !== undefined && { images: cleanImages(images) }),
       },
     });
 
     return NextResponse.json({ success: true, testimonial });
   } catch (error) {
-    console.error("❌ Update testimonial error:", error);
+    console.error("Update testimonial error:", error);
     if (error.code === "P2025") {
       return NextResponse.json(
         { success: false, error: "Testimonial not found" },
@@ -114,7 +135,7 @@ export async function PUT(request) {
   }
 }
 
-// DELETE — DELETE /api/products/testimonials?id=xxx
+// DELETE /api/products/testimonials?id=xxx
 export async function DELETE(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -131,7 +152,7 @@ export async function DELETE(request) {
 
     return NextResponse.json({ success: true, message: "Testimonial deleted" });
   } catch (error) {
-    console.error("❌ Delete testimonial error:", error);
+    console.error("Delete testimonial error:", error);
     if (error.code === "P2025") {
       return NextResponse.json(
         { success: false, error: "Testimonial not found" },
