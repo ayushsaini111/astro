@@ -556,17 +556,12 @@ model pooja_content {
   live_title            String?  @db.VarChar(255)
   live_content          String?  @db.Text
 
-  // How It Works
-  how_it_works          Json?    // [{ step:"01", title:"", description:"" }]
+
 
   // What Happens During Pooja
   process_intro         String?  @db.Text
   process_steps         Json?    // [{ title:"", description:"" }]
 
-  // What To Prepare
-  preparation_note      String?  @db.Text
-  preparation_required  Json?    // ["A quiet clean space", ...]
-  preparation_optional  Json?    // ["A diya", ...]
 
   // Cultural Roots
   cultural_title        String?  @db.VarChar(255)

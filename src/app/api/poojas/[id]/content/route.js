@@ -1,6 +1,23 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const SECTION = "gallery";
+const MAX_IMAGES = 4;
+
+async function loadImages(poojaId) {
+  try {
+    const rows = await prisma.pooja_images.findMany({
+      where: { pooja_id: poojaId, section: SECTION },
+      orderBy: [{ sort_order: "asc" }, { id: "asc" }],
+      select: { url: true },
+    });
+    return rows.map((r) => r.url);
+  } catch (error) {
+    console.error("Pooja images error:", error.message);
+    return [];
+  }
+}
+
 // GET /api/poojas/:id/content
 export async function GET(request, { params }) {
   try {
@@ -8,27 +25,22 @@ export async function GET(request, { params }) {
     const poojaId = parseInt(id);
 
     if (!poojaId) {
-      return NextResponse.json(
-        { success: false, error: "Invalid pooja id" },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: "Invalid pooja id" }, { status: 400 });
     }
 
-    const content = await prisma.pooja_content.findUnique({
-      where: { pooja_id: poojaId },
-    });
+    const [content, images] = await Promise.all([
+      prisma.pooja_content.findUnique({ where: { pooja_id: poojaId } }),
+      loadImages(poojaId),
+    ]);
 
-    return NextResponse.json({ success: true, content: content || null });
+    return NextResponse.json({ success: true, content: content || null, images });
   } catch (error) {
     console.error("Get pooja content error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
 
-// PUT /api/poojas/:id/content  (upsert — create if missing, update if exists)
+// PUT /api/poojas/:id/content  (upsert: create if missing, update if exists)
 export async function PUT(request, { params }) {
   try {
     const { id } = await params;
@@ -36,10 +48,7 @@ export async function PUT(request, { params }) {
     const body = await request.json();
 
     if (!poojaId) {
-      return NextResponse.json(
-        { success: false, error: "Invalid pooja id" },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: "Invalid pooja id" }, { status: 400 });
     }
 
     const data = {
@@ -50,12 +59,8 @@ export async function PUT(request, { params }) {
       about_content: body.about_content || null,
       live_title: body.live_title || null,
       live_content: body.live_content || null,
-      how_it_works: body.how_it_works || [],
       process_intro: body.process_intro || null,
       process_steps: body.process_steps || [],
-      preparation_note: body.preparation_note || null,
-      preparation_required: body.preparation_required || [],
-      preparation_optional: body.preparation_optional || [],
       cultural_title: body.cultural_title || null,
       cultural_story: body.cultural_story || null,
       cultural_chapters: body.cultural_chapters || [],
@@ -72,18 +77,25 @@ export async function PUT(request, { params }) {
       create: { pooja_id: poojaId, ...data },
     });
 
-    return NextResponse.json({ success: true, content });
+    // Extra images: only touched when the editor sent the list
+    let images;
+    if (Array.isArray(body.images)) {
+      const urls = [...new Set(body.images.map((u) => String(u).trim()).filter(Boolean))].slice(0, MAX_IMAGES);
+      await prisma.$transaction([
+        prisma.pooja_images.deleteMany({ where: { pooja_id: poojaId, section: SECTION } }),
+        prisma.pooja_images.createMany({
+          data: urls.map((url, i) => ({ pooja_id: poojaId, section: SECTION, url, sort_order: i })),
+        }),
+      ]);
+      images = urls;
+    }
+
+    return NextResponse.json({ success: true, content, ...(images ? { images } : {}) });
   } catch (error) {
     console.error("Save pooja content error:", error);
     if (error.code === "P2003") {
-      return NextResponse.json(
-        { success: false, error: "Pooja not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ success: false, error: "Pooja not found" }, { status: 404 });
     }
-    return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
